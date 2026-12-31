@@ -560,3 +560,15 @@
 ### Fixed
 
 - Fix workspace file list not refreshed when git status is empty
+
+## [8.3.3] - 2026-12-31
+
+### Fixed
+
+- Fix `/repo` git command endpoint permissions
+- Fix readonly editor when a file is opened from URL
+
+### Changed
+
+- Change test Airflow version to 3.4.1
+- JavaScript dependencies update

@@ -2,3 +2,5 @@
 /logs/
 .bash_history
 simple_auth_manager_passwords.json.generated
+requirements-dev.txt
+requirements.txt

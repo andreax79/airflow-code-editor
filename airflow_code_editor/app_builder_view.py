@@ -95,7 +95,8 @@ class AppBuilderCodeEditorView(BaseView):
     @has_access(method="GET", check_git_command=True)
     def repo_base(self):
         git_args = request.json.get("args", [])
-        return api.execute_git_command(git_args)
+        can_edit = get_auth_manager().is_authorized_dag(method="PUT")
+        return api.execute_git_command(git_args, readonly=not can_edit)
 
     @expose("/files/<path:path>", methods=["POST"])
     @has_access(method="PUT")

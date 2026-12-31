@@ -17,13 +17,14 @@
 
 from airflow.api_fastapi.app import get_auth_manager
 from airflow.api_fastapi.core_api.security import GetUserDep
-from fastapi import Depends, FastAPI, Request, status
+from fastapi import Depends, FastAPI, HTTPException, Request, status
 
 from airflow_code_editor.api import api
 from airflow_code_editor.fastapi_security import (
     create_openapi_http_exception_doc,
     requires_access_dag,
 )
+from airflow_code_editor.git import is_readonly_git_command
 
 __all__ = ["app"]
 
@@ -35,10 +36,13 @@ app = FastAPI()
     dependencies=[Depends(requires_access_dag(method="GET"))],
     include_in_schema=False,
 )
-async def repo_base(request: Request):
+async def repo_base(request: Request, user: GetUserDep):
     body = await request.json()
     git_args = body.get("args", [])
-    return api.execute_git_command(git_args)
+    can_edit = get_auth_manager().is_authorized_dag(method="PUT", user=user)
+    if not can_edit and not is_readonly_git_command(git_args):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Git command requires edit permission")
+    return api.execute_git_command(git_args, readonly=not can_edit)
 
 
 @app.post(
@@ -261,7 +265,7 @@ def api_get_search(request: Request):
 
 @app.post(
     "/api/git",
-    dependencies=[Depends(requires_access_dag(method="POST"))],
+    dependencies=[Depends(requires_access_dag(method="PUT"))],
 )
 async def api_post_git(request: Request):
     "Execute a GIT command"

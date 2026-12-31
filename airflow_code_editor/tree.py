@@ -147,7 +147,7 @@ def prepare_ls_tree_output(line: str) -> Dict[str, Any]:
 @node(id='git', label='Git Workspace', icon=ICON_GIT, condition=git_enabled)
 def get_git_node(path: Optional[str], args: Args) -> TreeOutput:
     "List the contents of a git tree object"
-    output = git_command_output('ls-tree', '-l', path or 'HEAD')
+    output = git_command_output('ls-tree', '-l', '--', path or 'HEAD')
     return [prepare_ls_tree_output(line) for line in output if line]
 
 

@@ -95,8 +95,10 @@ class CompletedGitCommand:
         return response
 
 
-def execute_git_command(git_args: List[str]) -> CompletedGitCommand:
+def execute_git_command(git_args: List[str], readonly: bool = False) -> CompletedGitCommand:
     with _execute_git_command_lock:
+        if readonly and not is_readonly_git_command(git_args):
+            return CompletedGitCommand(git_args, 1, stderr='Git command requires edit permission')
         logging.info(' '.join(git_args))
         git_cmd = git_args[0] if git_args else None
         stdout: GitOutput = None
@@ -104,7 +106,8 @@ def execute_git_command(git_args: List[str]) -> CompletedGitCommand:
         returncode = 0
         try:
             # Init git repo
-            init_git_repo()
+            if not readonly:
+                init_git_repo()
             # Local commands
             if git_cmd in LOCAL_COMMANDS:
                 handler = LOCAL_COMMANDS[git_cmd]["handler"]
@@ -112,7 +115,12 @@ def execute_git_command(git_args: List[str]) -> CompletedGitCommand:
             # Git commands
             elif git_cmd in SUPPORTED_GIT_COMMANDS:
                 git_default_args = shlex.split(get_plugin_config('git_default_args'))
-                returncode, stdout, stderr = git_call(git_default_args + git_args, capture_output=True)
+                command_args = git_args
+                if readonly and git_cmd in ('diff', 'log', 'show'):
+                    command_args = git_args[:1] + ['--no-ext-diff', '--no-textconv'] + git_args[1:]
+                returncode, stdout, stderr = git_call(
+                    git_default_args + command_args, capture_output=True, readonly=readonly
+                )
             else:
                 stdout = None
                 stderr = 'Command not supported: git {0}'.format(' '.join(git_args))
@@ -201,13 +209,15 @@ LOCAL_COMMANDS = {
 }
 
 
-def git_call(argv: List[str], capture_output: bool = False) -> Tuple[int, bytes, bytes]:
+def git_call(argv: List[str], capture_output: bool = False, readonly: bool = False) -> Tuple[int, bytes, bytes]:
     "Run git command. If capture_output is true, stdout and stderr will be captured."
     if not git_enabled():
         return 1, b'', b'git is disabled'
     cmd: List[str] = [get_plugin_config('git_cmd')] + argv
     cwd: Path = get_root_folder()
     env: Dict[str, str] = prepare_git_env()
+    if readonly:
+        env['GIT_OPTIONAL_LOCKS'] = '0'
     try:
         completed = subprocess.run(
             args=cmd,
@@ -282,15 +292,56 @@ def prepare_git_env() -> Dict[str, str]:
 
 def is_readonly_git_command(git_args: List[str]) -> bool:
     """
-    Return true if the git command is readonly
-    Return False if the git command is not supported or if it is a write command
+    Return True if the git command is readonly or
+    False if the git command is not supported or if it is a write command
     """
-    if not git_args:
+    if not isinstance(git_args, list) or not git_args or not all(isinstance(arg, str) for arg in git_args):
         return False
     git_cmd = git_args[0]
     if git_cmd in LOCAL_COMMANDS:
         return LOCAL_COMMANDS[git_cmd]["readonly"]
-    elif git_cmd in SUPPORTED_GIT_COMMANDS:
-        return SUPPORTED_GIT_COMMANDS[git_cmd]["readonly"]
-    else:
+    if git_cmd not in SUPPORTED_GIT_COMMANDS or not SUPPORTED_GIT_COMMANDS[git_cmd]["readonly"]:
         return False
+
+    allowed_options = {
+        'cat-file': {'--', '-p', '-s', '-t'},
+        'diff': {
+            '--',
+            '--stat',
+            '--name-only',
+            '--name-status',
+            '--cached',
+            '--staged',
+            '--no-ext-diff',
+            '--no-textconv',
+        },
+        'for-each-ref': set(),
+        'log': {
+            '--',
+            '--date-order',
+            '--pretty=raw',
+            '--decorate=full',
+            '--oneline',
+            '--stat',
+            '--name-only',
+            '--name-status',
+            '--no-ext-diff',
+            '--no-textconv',
+        },
+        'ls-tree': {'--', '-l', '--long', '-r', '-t', '-d', '--name-only'},
+        'show': {'--', '--stat', '--name-only', '--name-status', '--no-ext-diff', '--no-textconv'},
+        'status': {'--', '-s', '--short', '-b', '--branch', '--porcelain'},
+    }
+    if git_cmd not in allowed_options:
+        return False
+    options = allowed_options[git_cmd]
+    for arg in git_args[1:]:
+        if not arg.startswith('-') or arg in options:
+            continue
+        if git_cmd == 'log' and (
+            (arg.startswith('-') and arg[1:].isdigit())
+            or (arg.startswith('--max-count=') and arg[len('--max-count=') :].isdigit())
+        ):
+            continue
+        return False
+    return True

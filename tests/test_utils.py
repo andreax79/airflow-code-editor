@@ -20,8 +20,8 @@ from airflow_code_editor.utils import (
     get_plugin_config,
     get_root_folder,
     normalize_path,
-    read_mount_points_config,
     read_config_file,
+    read_mount_points_config,
 )
 
 

@@ -91,7 +91,7 @@ def git_repo_get(path):
     except Exception:
         # No attachment filename
         attachment_filename = None
-    response = execute_git_command(["cat-file", "-p", path])
+    response = execute_git_command(["cat-file", "-p", "--", path])
     if attachment_filename:
         content_disposition = 'attachment; filename="{0}"'.format(attachment_filename)
         response.headers["Content-Disposition"] = content_disposition
@@ -104,9 +104,9 @@ def git_repo_get(path):
     return response
 
 
-def execute_git_command(git_args):
+def execute_git_command(git_args, readonly=False):
     "Execute a GIT command (invoked by the HTTP POST method)"
-    return git.execute_git_command(git_args).prepare_git_response()
+    return git.execute_git_command(git_args, readonly=readonly).prepare_git_response()
 
 
 def load(path):
